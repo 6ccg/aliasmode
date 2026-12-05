@@ -203,8 +203,9 @@ mod tests {
             },
         )
         .unwrap();
-        write_order(&path, vec![app_path("B"), app_path("A")]).unwrap();
+        write_order(&path, vec![app_path("B"), app_path("A"), app_path("B")]).unwrap();
         let saved = read_preferences(&path).unwrap();
+        assert_eq!(saved.order, vec![app_path("B"), app_path("A")]);
         assert_eq!(saved.added, vec![app_path("B")]);
         assert_eq!(saved.profiles, vec!["profile2", "profile1"]);
     }
@@ -236,16 +237,6 @@ mod tests {
         write_order(&path, vec![]).unwrap();
         assert!(read_order(&path).unwrap().is_empty());
         assert_eq!(fs::read_dir(path.parent().unwrap()).unwrap().count(), 1);
-    }
-
-    #[test]
-    fn deduplicates_without_reordering() {
-        let a = app_path("A");
-        let b = app_path("B");
-        assert_eq!(
-            validate_order(vec![b.clone(), a.clone(), b.clone()]).unwrap(),
-            vec![b, a]
-        );
     }
 
     #[test]

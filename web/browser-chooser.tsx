@@ -4,7 +4,7 @@ import { openProfile, type UiProfile } from "./api.ts";
 import { useTranslation } from "./i18n.tsx";
 import { profileRoutingInfo } from "./profile-routing-info.ts";
 import { THEME_KEY, readThemeChoice } from "./theme.ts";
-import { AppIcon, isRoutableUrl, linkSummary, orderedItems, useBrowserChoices, useReorder } from "./url-router.tsx";
+import { AppIcon, linkSummary, orderedItems, useBrowserChoices, useReorder } from "./url-router.tsx";
 
 type PendingBrowserUrl = { id: string; url: string };
 export type LinkSnapshot = { revision: string; urls: PendingBrowserUrl[] };
@@ -13,8 +13,7 @@ export type ChooserProfile = Pick<UiProfile, "id" | "name" | "engine" | "chromiu
 
 /** Replies and event-triggered reads can arrive in either order. */
 export function acceptSnapshot(current: LinkSnapshot, next: LinkSnapshot): LinkSnapshot {
-  if (!/^\d+$/.test(next.revision) || BigInt(next.revision) < BigInt(current.revision)) return current;
-  return { revision: next.revision, urls: next.urls.filter(item => /^\d+$/.test(item.id) && isRoutableUrl(item.url)) };
+  return BigInt(next.revision) > BigInt(current.revision) ? next : current;
 }
 
 /** This entry fetches only local routing data; it never mounts the dashboard. */

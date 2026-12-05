@@ -1,12 +1,12 @@
 /** Manager-side device regeneration using the existing engines, without engine patches. */
 import { randomInt } from "node:crypto";
-import { defaultScreen, hostScreenFloor } from "./create.ts";
+import { defaultScreen, hostScreenFloor, newProfileGpuVendor } from "./create.ts";
 import { generateProfileHardware } from "./fingerprint.ts";
 import { completeProfileFingerprint, createFirefoxProfileConfig, firefoxPersonaOs, syncFirefoxTimezone } from "./firefox-config.ts";
 import type { Profile } from "./types.ts";
 
 /** Redraw the supported device identity; account data and network/OS choices stay put. */
-export function randomizedLaunchProfile(profile: Profile): Profile {
+export function randomizedLaunchProfile(profile: Profile, gpuVendor = newProfileGpuVendor()): Profile {
   if (!profile.randomizeFingerprintOnLaunch) return profile;
   // Draw uniformly from all valid seeds except the previous one. No collision/retry loop.
   const draw = randomInt(1, 0xffff_ffff);
@@ -20,14 +20,13 @@ export function randomizedLaunchProfile(profile: Profile): Profile {
   if (profile.engine === "firefox") {
     // Replace, never merge: old explicit GPU/CPU/screen/media/seed values must not
     // override the new internally matched device. Keep the chosen desktop OS.
-    const firefox = createFirefoxProfileConfig(screen.width, screen.height, firefoxPersonaOs(profile), fingerprintSeed);
+    const firefox = createFirefoxProfileConfig(screen.width, screen.height, firefoxPersonaOs(profile), fingerprintSeed, gpuVendor);
     rotated = { ...rotated, firefox, ua: String(firefox.config["navigator.userAgent"]) };
     delete rotated.hardware;
     syncFirefoxTimezone(rotated);
     rotated = completeProfileFingerprint(rotated);
   } else if (profile.chromiumRuntime) {
-    // Chromium 155 draws a coordinated GPU/CPU/RAM device from the seed.
-    // A stored override (including a prior captured CPU) would pin old hardware.
+    // Keep the stored GPU family and media table. The new seed redraws CPU and RAM.
     delete rotated.hardware;
   } else {
     // CloakBrowser defaults to 8 without the manager's existing CPU flag.

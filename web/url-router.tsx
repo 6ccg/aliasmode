@@ -24,10 +24,6 @@ export function linkSummary(value: string): string {
   try { const url = new URL(value); return url.host + (url.pathname === "/" ? "" : url.pathname); }
   catch { return value; }
 }
-export function isRoutableUrl(value: unknown): value is string {
-  if (typeof value !== "string" || value.length > 16384) return false;
-  try { const url = new URL(value); return ["http:", "https:"].includes(url.protocol) && !!url.hostname && !url.username && !url.password; } catch { return false; }
-}
 
 export function AppIcon({ icon, fallback }: { icon?: string | null; fallback: string }) {
   return <span className="browser-choice-icon" aria-hidden="true">{icon?.startsWith("data:image/png;base64,")

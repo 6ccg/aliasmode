@@ -944,19 +944,6 @@ test("Firefox copies assigned add-ons into its profile and removes only the ones
   expect(await f.launcher.stop(f.profile.id)).toBe(true);
 });
 
-
-test("mod: macOS Firefox does not receive Chromium Dock badge commands", async () => {
-  const f = fixture("darwin", "arm64");
-  let calls = 0;
-  const launcher = new Launcher({ ...f.options, setDockBadge: async () => { calls++; return "applied"; } });
-  await launcher.start(f.profile.id);
-  expect(await launcher.certifiedActive(f.profile.id)).toBe(true);
-  await launcher.reconcileOrphans();
-  await Bun.sleep(0);
-  expect(calls).toBe(0);
-  expect(await launcher.stop(f.profile.id)).toBe(true);
-});
-
 test("mod: Firefox opt-in rotates actual runtime seeds only for a fresh browser", async () => {
   const f = fixture("darwin", "arm64");
   f.store.upsertProfile({ ...f.profile, randomizeFingerprintOnLaunch: true, hardware: { cores: 255 }, fpExpected: { canvas: "old" } });

@@ -15,7 +15,7 @@ export function dockBadgesEnabled(value: string | undefined): boolean {
 }
 
 /** Accept only the exact browser endpoint on the already-owned loopback debugging port. */
-export function isLocalDockEndpoint(endpoint: string, port: number): boolean {
+function isLocalDockEndpoint(endpoint: string, port: number): boolean {
   if (!Number.isInteger(port) || port < 1 || port > 65535 || endpoint.length > 512) return false;
   return new RegExp(`^ws://127\\.0\\.0\\.1:${port}/devtools/browser/[A-Za-z0-9_-]+$`).test(endpoint);
 }
@@ -32,9 +32,7 @@ export interface DockBadgeCommand {
 export type DockBadgeSetter = (command: DockBadgeCommand) => Promise<DockBadgeResult>;
 
 /** Bounded, browser-level command. Failure never throws or returns remote error/endpoint text. */
-export const setDockBadge: DockBadgeSetter = (command) => sendDockBadge(command);
-
-export function sendDockBadge(command: DockBadgeCommand, timeoutMs = 1500): Promise<DockBadgeResult> {
+export function sendDockBadge(command: DockBadgeCommand): Promise<DockBadgeResult> {
   const { endpoint, port, label, signal, stillCurrent } = command;
   if (!isLocalDockEndpoint(endpoint, port) || !/^\d{1,16}$/.test(label)) return Promise.resolve("skipped");
   return new Promise((resolve) => {
@@ -60,7 +58,7 @@ export function sendDockBadge(command: DockBadgeCommand, timeoutMs = 1500): Prom
     const abort = () => finish("skipped");
     if (!current()) return finish("skipped");
     signal.addEventListener("abort", abort, { once: true });
-    const timeout = Number.isFinite(timeoutMs) ? Math.max(1, Math.min(1500, timeoutMs)) : 1500;
+    const timeout = 1500;
     timer = setTimeout(() => finish("unavailable"), timeout);
     timer.unref?.();
     try {
@@ -115,23 +113,24 @@ export class DockBadgeCoordinator {
   private attempts = new Map<string, Attempt>();
 
   constructor(
-    private setter: DockBadgeSetter = setDockBadge,
+    private setter: DockBadgeSetter = sendDockBadge,
     private log: (message: string) => void = () => {},
-    private now: () => number = Date.now,
   ) {}
 
   update(profileId: string, target: DockBadgeTarget, stillCurrent: () => boolean): void {
-    if (!isLocalDockEndpoint(target.endpoint, target.port) || !/^\d{1,16}$/.test(target.label)) return;
     const previous = this.attempts.get(profileId);
-    const sameProcess = previous?.target.generation === target.generation && previous.target.endpoint === target.endpoint;
-    const sameLabel = sameProcess && previous!.target.label === target.label;
-    if (sameProcess && previous!.result === "unsupported") return;
-    if (sameLabel && (!previous!.result || previous!.result === "applied"
-      || previous!.retries >= 3 || this.now() < previous!.retryAt)) return;
+    let retries = 1;
+    if (previous?.target.generation === target.generation && previous.target.endpoint === target.endpoint) {
+      if (previous.result === "unsupported") return;
+      if (previous.target.label === target.label) {
+        if (!previous.result || previous.result === "applied" || previous.retries >= 3 || Date.now() < previous.retryAt) return;
+        retries = previous.retries + 1;
+      }
+    }
     previous?.abort.abort();
     const attempt: Attempt = {
       target: { ...target }, abort: new AbortController(),
-      retries: sameLabel ? previous!.retries + 1 : 1, retryAt: 0,
+      retries, retryAt: 0,
     };
     this.attempts.set(profileId, attempt);
     const current = () => this.attempts.get(profileId) === attempt && stillCurrent();
@@ -142,7 +141,7 @@ export class DockBadgeCoordinator {
     }).catch(() => "unavailable" as const).then((result) => {
       if (this.attempts.get(profileId) !== attempt) return;
       attempt.result = result;
-      attempt.retryAt = this.now() + 30_000;
+      attempt.retryAt = Date.now() + 30_000;
       if (result === "unsupported" || (result === "unavailable" && attempt.retries === 1)) {
         // No profile name, account information, browser UUID, port or raw protocol errors in logs.
         try { this.log(`Dock badge ${result}; browser keeps running`); } catch {}

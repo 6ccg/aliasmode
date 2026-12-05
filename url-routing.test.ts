@@ -2,12 +2,11 @@ import { test, expect } from "bun:test";
 import { ProfileStore } from "./store.ts";
 import { parseExport } from "./parse.ts";
 import { handleUiRequest } from "./ui.ts";
-import { isRoutableUrl } from "./web/url-router.tsx";
 
 function setup() {
   const store = new ProfileStore(":memory:");
   const profile = parseExport("id=route1\nname=Routing\nua=Mozilla/5.0\n******************").profiles[0]!;
-  store.upsertProfile(profile);
+  store.upsertProfile({ ...profile, platformOs: "linux", randomizeFingerprintOnLaunch: true });
   store.recordLaunch({ profileId: "route1", pid: 1, debugPort: 1234, startedAt: 1, ws: "firefox://127.0.0.1:1234/test" });
   const opened: unknown[] = [];
   const launcher = { certifiedActive: async () => true, navigate: async (...args: unknown[]) => { opened.push(args); } } as any;
@@ -25,7 +24,7 @@ test("chooser reads local display data without waiting for browser process recon
     const response = await handleUiRequest(request(), launcher, store, null, {});
     const data = await response!.json();
     expect(data.local).toBe(true);
-    expect(data.profiles.map((item: any) => item.id)).toEqual(["route1"]);
+    expect(data.profiles).toMatchObject([{ id: "route1", fingerprintOs: "linux" }]);
     expect(data.iconPaths.firefox).toBe("/runtime/Firefox.app");
     const cloud = await handleUiRequest(request(), launcher, store, null, { runtimeMode: "cloud" });
     expect(await cloud!.json()).toEqual({ local: false, profiles: [], iconPaths: {} });
@@ -45,7 +44,6 @@ test("URL routing rejects unsafe schemes, embedded credentials, oversized URLs a
   try {
     for (const url of ["javascript:alert(1)", "file:///tmp/a", "https://user:pass@example.com", "--args", null, "https://example.com/" + "a".repeat(16384)]) {
       expect((await request(url))!.status).toBe(400);
-      expect(isRoutableUrl(url)).toBe(false);
     }
     expect((await request("https://example.com", { origin: "https://evil.example" }))!.status).toBe(403);
     expect(opened).toHaveLength(0);

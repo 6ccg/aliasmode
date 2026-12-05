@@ -114,7 +114,7 @@ export function generateId(exists: (id: string) => boolean): string {
 }
 
 /** This computer's GPU vendor for a new profile, unless the gpu-family switch is off. */
-function newProfileGpuVendor(): string | undefined {
+export function newProfileGpuVendor(): string | undefined {
   return switchOff("gpu-family") ? undefined : hostGpuVendor();
 }
 

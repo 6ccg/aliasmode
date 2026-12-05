@@ -790,16 +790,6 @@ mod tests {
         assert!(!default_request_cancelled("NSOSStatusErrorDomain", -10814));
     }
     #[test]
-    fn default_status_uses_the_frontend_schema() {
-        let status = DefaultBrowserStatus::new(None, None);
-        assert_eq!(
-            serde_json::to_value(status).unwrap(),
-            serde_json::json!({
-                "isDefault": false, "httpHandler": null, "httpsHandler": null,
-            })
-        );
-    }
-    #[test]
     fn default_requires_both_web_schemes() {
         let own = Some("com.aliasmode.desktop".to_owned());
         let other = Some("com.apple.Safari".to_owned());

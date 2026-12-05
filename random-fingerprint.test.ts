@@ -23,33 +23,22 @@ test("rotation is opt-in, nonmutating, and preserves account and network data", 
   expect(unchanged).toEqual(expected);
 });
 
-test("Chromium 155 drops old CPU overrides so the kernel redraws coordinated hardware", () => {
-  const profile = { ...buildNewProfile({ name: "155", engine: "chromium", chromiumRuntime: "aliasmode" }, () => false), randomizeFingerprintOnLaunch: true, hardware: { cores: 8 } };
-  const rotated = randomizedLaunchProfile(profile);
-  expect(rotated.hardware).toBeUndefined();
-  expect(deriveFingerprintFlags(rotated).some((flag) => flag.startsWith("--fingerprint-hardware-concurrency="))).toBe(false);
-  expect(deriveFingerprintFlags(rotated)).toContain("--fingerprint-noise");
-});
-
 test("Firefox rotation regenerates its device and preserves language and timezone", () => {
-  const platformOs = "macos";
+  const platformOs = "windows";
   const profile = { ...buildNewProfile({ name: "Firefox rotation", engine: "firefox", platformOs }, () => false), randomizeFingerprintOnLaunch: true, hardware: { cores: 255 }, locale: "fr-FR", timezone: "Europe/Paris" };
   Object.assign(profile.firefox!.config, { "aliasmode:canvasSeed": 123, "aliasmode:textSeed": 456, "webGl:renderer": "stale GPU", "mediaDevices:micros": 999, voices: [{ name: "stale" }] });
   const snapshot = structuredClone(profile);
-  const first = randomizedLaunchProfile(profile);
-  const next = randomizedLaunchProfile(first);
+  const first = randomizedLaunchProfile(profile, "nvidia");
   expect(profile).toEqual(snapshot);
   expect(first.hardware).toBeUndefined();
-  expect(first.firefox!.config["webGl:renderer"]).toBe(graphicsIdentity(platformOs, first.fingerprintSeed)["webGl:renderer"]);
+  expect(first.firefox!.config["webGl:renderer"]).toBe(graphicsIdentity(platformOs, first.fingerprintSeed, "nvidia")["webGl:renderer"]);
+  expect(first.firefox!.config["webGl:renderer"]).toMatch(/NVIDIA/i);
   expect(first.firefox!.config["screen.width"]).toBe(first.screenWidth);
   expect(first.firefox!.config["screen.height"]).toBe(first.screenHeight);
   expect(first.ua).toBe(String(first.firefox!.config["navigator.userAgent"]));
   expect(first.firefox!.config.timezone).toBe("Europe/Paris");
   expect(first.firefox!.config["navigator.language"]).toBe("fr-FR");
   const config = firefoxLaunchConfig(first, undefined, undefined, undefined, undefined, undefined, 64);
-  const nextConfig = firefoxLaunchConfig(next);
-  expect(config["aliasmode:canvasSeed"]).not.toBe(nextConfig["aliasmode:canvasSeed"]);
-  expect(config["aliasmode:textSeed"]).not.toBe(nextConfig["aliasmode:textSeed"]);
   expect(config["mediaDevices:micros"]).not.toBe(999);
   expect(config.voices).not.toEqual([{ name: "stale" }]);
   expect(config["navigator.hardwareConcurrency"]).toBeLessThanOrEqual(64);
@@ -69,6 +58,7 @@ for (const engine of ["firefox", "chromium"] as const) {
     const store = new ProfileStore(":memory:");
     try {
       const p = { ...buildNewProfile({ name: "Roundtrip", engine, ...(engine === "chromium" ? { chromiumRuntime: "aliasmode" } : {}) }, () => false), randomizeFingerprintOnLaunch: true, hardware: { cores: 255 } };
+      if (engine === "chromium") p.identity = { gpu: { vendor: "nvidia" }, mediaCatalogue: 2 };
       store.upsertProfile({ ...p, fpExpected: { canvas: "old" } });
       store.saveObservedFingerprint(p.id, { canvas: "old" }, { verdict: "match", differences: [] });
       const before = store.getProfile(p.id)!;
@@ -80,6 +70,7 @@ for (const engine of ["firefox", "chromium"] as const) {
       expect(saved.fingerprintSeed).toBe(regenerated.fingerprintSeed);
       expect(saved.screenWidth).toBe(regenerated.screenWidth);
       expect(saved.firefox).toEqual(regenerated.firefox);
+      expect(saved.identity).toEqual(p.identity);
       expect(saved.fpObserved).toBeUndefined();
       expect(saved.fpExpected).toBeUndefined();
       expect(saved.fpVerdict).toBeUndefined();

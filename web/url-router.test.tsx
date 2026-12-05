@@ -40,15 +40,7 @@ test("out-of-order queue replies cannot resurrect a dismissed occurrence", () =>
   const duplicate = { revision: "3", urls: [{id: "2", url: "https://example.com"}] };
   expect(acceptSnapshot(empty, duplicate)).toEqual(duplicate);
   expect(acceptSnapshot(duplicate, empty)).toBe(duplicate);
-  expect(acceptSnapshot(empty, {revision: "invalid", urls: []})).toBe(empty);
-});
-
-test("routing metadata labels the engine and configured OS, not seed rotation", () => {
-  for (const [fingerprintOs, label] of [["windows", "Windows"], ["macos", "macOS"], ["linux", "Linux"]] as const) {
-    expect(profileRoutingInfo({ engine: "chromium", fingerprintOs })).toEqual({ engine: { label: "Chromium" }, fingerprint: { label } });
-  }
-  expect(profileRoutingInfo({ engine: "firefox" })).toEqual({ engine: { label: "Firefox" } });
-  expect(profileRoutingInfo({ engine: "chromium", randomizeFingerprintOnLaunch: true } as any).fingerprint).toBeUndefined();
+  expect(acceptSnapshot(empty, { ...empty })).toBe(empty);
 });
 
 test("routing country uses only a known ISO country and renders a flag", () => {

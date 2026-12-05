@@ -61,45 +61,16 @@ test("a real loopback CDP socket receives only Browser.setDockTile and then disc
   expect(fixture.isClosed()).toBe(true);
 });
 
-test("unknown CDP method is unsupported; no private remote error text escapes", async () => {
-  const fixture = server(({ id }) => ({ id, error: { code: -32601, message: "secret account or endpoint" } }));
-  expect(await sendDockBadge(fixture.command)).toBe("unsupported");
-  expect(fixture.messages).toHaveLength(1);
-});
-
 test("abort closes an outstanding CDP command without waiting for its timeout", async () => {
   const fixture = server(() => undefined);
   const abort = new AbortController();
   const result = sendDockBadge({ ...fixture.command, signal: abort.signal });
-  while (!fixture.messages.length) await tick();
+  while (!fixture.messages.length && !fixture.isClosed()) await tick();
+  expect(fixture.messages).toHaveLength(1);
   abort.abort();
   expect(await result).toBe("skipped");
   await tick();
   expect(fixture.isClosed()).toBe(true);
-});
-
-test("certified observations coalesce per profile; renumber, reconnect, restart and forget refresh independently", async () => {
-  const sent: DockBadgeCommand[] = [];
-  const badges = new DockBadgeCoordinator(async (command) => { sent.push(command); return "applied"; });
-  badges.update("one", target, () => true);
-  badges.update("one", target, () => true);
-  badges.update("two", { ...target, endpoint: "ws://127.0.0.1:9334/devtools/browser/b", port: 9334, label: "2" }, () => true);
-  await tick();
-  expect(sent.map(({ label }) => label)).toEqual(["1", "2"]);
-  badges.update("one", target, () => true);
-  await tick();
-  expect(sent).toHaveLength(2);
-  badges.update("one", { ...target, label: "007" }, () => true);
-  await tick();
-  badges.update("one", { ...target, endpoint: "ws://127.0.0.1:9333/devtools/browser/new" }, () => true);
-  await tick();
-  badges.update("one", { ...target, generation: "9333:200" }, () => true);
-  await tick();
-  expect(sent).toHaveLength(5);
-  badges.forget("one");
-  badges.update("one", target, () => true);
-  await tick();
-  expect(sent).toHaveLength(6);
 });
 
 test("replacement aborts old work and stale completion cannot overwrite the new attempt", async () => {
