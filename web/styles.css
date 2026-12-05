@@ -1749,3 +1749,23 @@ td.col-tags .chip + .chip { margin-left: 4px; }
 .script-profile.running { color: var(--accent-ink); }.script-profile.failed { color: var(--danger-ink); }.script-profile.succeeded { color: var(--success-ink); }
 .script-profile small { grid-column: 1 / -1; color: var(--danger-ink); }.script-profile small.warning { color: var(--warn-ink); }
 @media (max-width: 700px) { .scripts-layout { grid-template-columns: 1fr; }.scripts-head, .scripts-library-search { align-items: flex-start; flex-direction: column; }.scripts-library-search { align-items: stretch; } }
+
+/* Native application icons and live pointer sorting are shared with the chooser. */
+body.is-sorting, body.is-sorting * { cursor: grabbing !important; user-select: none !important; }
+.browser-choice-icon { display: grid; place-items: center; width: 2rem; height: 2rem; flex: none; }
+.browser-choice-icon img { width: 100%; height: 100%; object-fit: contain; }
+.app-icon-fallback { display: grid; place-items: center; width: 100%; height: 100%; border-radius: var(--r-sm); color: var(--ink-soft); background: var(--surface-active); font-size: var(--t-sm); font-weight: 600; }
+.browser-drag-handle { flex: none; display: grid; place-items: center; width: 2rem; padding: .25rem; border: 0; border-radius: var(--r-xs); background: transparent; color: var(--faint); cursor: grab; touch-action: none; font: inherit; font-size: var(--t-lg); opacity: .65; transition: opacity .12s, color .12s, background .12s; }
+.browser-drag-handle:hover, .browser-drag-handle:focus-visible { opacity: 1; color: var(--ink-soft); background: var(--surface-hover); }
+.browser-drag-handle:active { cursor: grabbing; }
+.browser-order-badge { flex: none; display: grid; place-items: center; min-width: 1.375rem; height: 1.375rem; padding: 0 .35rem; border-radius: var(--r-pill); background: var(--surface-sunken); border: 1px solid var(--line); color: var(--muted); font-size: var(--t-2xs); font-weight: 650; font-variant-numeric: tabular-nums; }
+.browser-settings-row:first-child .browser-order-badge { background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent-ink); }
+.browser-settings-list { display: grid; gap: .375rem; margin-bottom: .5rem; }
+.browser-settings-row { display: flex; align-items: center; gap: .625rem; padding: .5rem .625rem; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); cursor: grab; user-select: none; will-change: transform; transition: border-color .12s, background .12s, box-shadow .12s; }
+.browser-settings-row:hover { border-color: var(--line-strong); background: var(--surface-hover); }
+.browser-settings-name { display: grid; gap: .15rem; min-width: 0; flex: 1; }
+.browser-settings-name small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--t-xs); }
+.browser-sort-item[data-dragging], .browser-settings-row[data-dragging] { border: 1.5px dashed var(--accent-line); background: var(--accent-soft); box-shadow: none; }
+.browser-sort-item[data-dragging] > *, .browser-settings-row[data-dragging] > * { opacity: .22; }
+.sort-floating-card { width: 100%; height: 100%; box-sizing: border-box; background: var(--raised) !important; border-color: var(--accent) !important; box-shadow: var(--sh-pop), var(--ring) !important; }
+.sort-floating-card .browser-drag-handle { opacity: 1; color: var(--accent-ink); }

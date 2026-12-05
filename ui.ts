@@ -39,7 +39,7 @@ import { importInbox, importBuffers, prepareImportBuffers, ProfileImportError, t
 import { hostChromiumRuntime, supportsChromium155Host } from "./aliasmode-chromium.ts";
 import { buildNewProfile, defaultProfileEngine, type NewProfileInput } from "./create.ts";
 import { waitForHostGpu } from "./host-gpu.ts";
-import { firefoxGraphicsRenderer } from "./firefox-config.ts";
+import { firefoxPersonaOs, firefoxGraphicsRenderer } from "./firefox-config.ts";
 import { attachTimezones, lookupExitLocation, type ExitLocation, type FetchLike } from "./geoip.ts";
 import { localeAfterProxyExit, localeForCountry, localeForTimezone, normalizeProfileLocale } from "./profile-locale.ts";
 import { parseUpdateFile, rowsToUpdates, serializeCsv, serializeAdsTxt, serializeXlsxRows, parseStrictProxy, parseStrictResolution, parseStrictPlatformOs, parseStrictTimezone, parseStrictCustomNo, parseStrictCores, parseStrictSeed, decodeText, parseCookieText, cookiesForEngine } from "./parse.ts";
@@ -61,7 +61,7 @@ import {
 import { decodePortableProfile } from "./portable-profile.ts";
 import { isSafeProfileId, PROFILE_ID_ERROR } from "./profile-id.ts";
 import { normalizeProxySpec, proxyHostPort, proxyLegacyString, type ProxyInput } from "./proxy.ts";
-import { convertMobilePersonaToDesktop, editedProfileHardware, hostPlatformOs, isMobileUserAgent } from "./fingerprint.ts";
+import { convertMobilePersonaToDesktop, editedProfileHardware, hostPlatformOs, isMobileUserAgent, platformFromUA } from "./fingerprint.ts";
 import { setFirefoxScreen, syncFirefoxTimezone } from "./firefox-config.ts";
 import { join, resolve, dirname } from "node:path";
 import { readdirSync, readFileSync, mkdirSync, writeFileSync } from "node:fs";
@@ -89,6 +89,8 @@ export interface UiProfile {
   engine: "chromium" | "firefox";
   /** Present only for the opt-in Chromium 155 beta. */
   chromiumRuntime?: ChromiumRuntime;
+  /** Effective configured desktop OS; omitted when not known. Seed rotation does not change it. */
+  fingerprintOs?: "windows" | "macos" | "linux";
   group: string;
   /** Account platform: "x.com", "telegram.org", or "" (none). */
   platform: string;
@@ -150,6 +152,14 @@ function openResponse(
   });
 }
 
+function configuredFingerprintOs(profile: Profile): UiProfile["fingerprintOs"] {
+  // Firefox also stores its identity in config; use the runtime's own resolver.
+  const os = profileEngine(profile) === "firefox"
+    ? firefoxPersonaOs(profile)
+    : profile.platformOs || platformFromUA(profile.ua);
+  return os === "windows" || os === "macos" || os === "linux" ? os : undefined;
+}
+
 /**
  * Map the store into redacted UiProfiles joined with running state. Status comes
  * from the launches table, which is authoritative for every browser THIS manager
@@ -161,10 +171,12 @@ export function listUiProfiles(store: ProfileStore): UiProfile[] {
   const pendingCookies = store.pendingCookieCounts();
   return store.listProfiles().map((p) => {
     const l = launches.get(p.id);
+    const fingerprintOs = configuredFingerprintOs(p);
     return {
       id: p.id,
       name: p.name,
       engine: profileEngine(p),
+      ...(fingerprintOs ? { fingerprintOs } : {}),
       ...(p.chromiumRuntime ? { chromiumRuntime: p.chromiumRuntime } : {}),
       group: p.group,
       platform: p.platform ?? "",
@@ -511,6 +523,7 @@ function profileEditView(p: Profile) {
     ...(p.localeManual ? { localeManual: true } : {}),
     cores: p.hardware ? String(p.hardware.cores) : "",
     fingerprintSeed: String(p.fingerprintSeed),
+    randomizeFingerprintOnLaunch: p.randomizeFingerprintOnLaunch === true,
     cookieCount: p.cookies.length, seeded: p.seeded,
     mobilePersona: !!conversion,
     ...(conversion ? {
@@ -579,6 +592,10 @@ function applyEdits(p: Profile, set: Record<string, unknown>): boolean {
     else delete p.blockMedia;
   }
   if ("fingerprintSeed" in set) p.fingerprintSeed = parseStrictSeed(set.fingerprintSeed);
+  if ("randomizeFingerprintOnLaunch" in set) {
+    if (typeof set.randomizeFingerprintOnLaunch !== "boolean") throw new Error("randomizeFingerprintOnLaunch must be boolean");
+    p.randomizeFingerprintOnLaunch = set.randomizeFingerprintOnLaunch;
+  }
   if ("cores" in set) {
     const hardware = editedProfileHardware(p, parseStrictCores(set.cores));
     if (hardware) p.hardware = hardware;
@@ -866,6 +883,21 @@ export async function handleUiRequest(
     } catch {
       return Response.json({ ok: false, error: "log file could not be read" });
     }
+  }
+
+  if (pathname === "/ui/api/browser-chooser" && req.method === "GET") {
+    const mode = options.runtimeMode ?? options.appConfig?.read().mode ?? "local";
+    const local = mode === "local" && !remote && !options.cloudBrowser;
+    const meta = local ? store.listProfileMeta() : new Map();
+    return noStoreJson({
+      local,
+      profiles: local ? store.listProfiles().map(p => ({
+        id: p.id, name: p.name, engine: profileEngine(p), chromiumRuntime: p.chromiumRuntime,
+        fingerprintOs: configuredFingerprintOs(p),
+        customNo: p.customNo ?? "", serial: meta.get(p.id)?.serial ?? null,
+      })) : [],
+      iconPaths: local ? launcher.browserIconPaths() : {},
+    });
   }
 
   if (pathname === "/ui/api/app-mode" && req.method === "GET") {
@@ -2428,6 +2460,30 @@ export async function handleUiRequest(
       return Response.json({ ok: true, removed: pending.length });
     }
     return noStoreJson({ ok: true, cookies: pending.map(({ domain, name }) => ({ domain, name })) });
+  }
+
+  // Explicitly selected system links open in a new tab, without changing startup URLs.
+  const openUrlRoute = pathname.match(/^\/ui\/api\/profiles\/([^/]+)\/open-url$/);
+  if (openUrlRoute && req.method === "POST") {
+    const rejected = rejectUntrustedJsonMutation(req);
+    if (rejected) return rejected;
+    if (options.cloudBrowser || remote) return Response.json({ ok: false, error: "URL routing is local-only" }, { status: 400 });
+    let id: string;
+    try { id = decodeURIComponent(openUrlRoute[1]!); } catch { return Response.json({ ok: false, error: PROFILE_ID_ERROR }, { status: 400 }); }
+    if (!isSafeProfileId(id)) return Response.json({ ok: false, error: PROFILE_ID_ERROR }, { status: 400 });
+    const body = await req.json().catch(() => null);
+    let target: URL;
+    try {
+      if (typeof body?.url !== "string" || body.url.length > 16384) throw new Error();
+      target = new URL(body.url);
+      if (!["http:", "https:"].includes(target.protocol) || !target.hostname || target.username || target.password) throw new Error();
+    } catch { return Response.json({ ok: false, error: "Only HTTP and HTTPS links without embedded credentials are supported" }, { status: 400 }); }
+    if (!store.getProfile(id)) return Response.json({ ok: false, error: "no such profile" }, { status: 404 });
+    if (!await launcher.certifiedActive(id).catch(() => false)) return Response.json({ ok: false, error: "profile browser is not open" }, { status: 409 });
+    const launch = store.getLaunch(id);
+    if (!launch?.ws) return Response.json({ ok: false, error: "profile browser is not open" }, { status: 409 });
+    try { await launcher.navigate(launch.ws, [target.href], false); return Response.json({ ok: true }); }
+    catch { return Response.json({ ok: false, error: "Browser navigation failed; the link remains queued" }, { status: 500 }); }
   }
 
   // Open the AliasMode fingerprint test in a new tab of a running profile. Only these pages can be opened.

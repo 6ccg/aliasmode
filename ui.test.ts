@@ -5566,3 +5566,21 @@ test("Cloud support API reports an older Cloud as unavailable and passes error c
     expect(offline!.status).toBe(503);
   } finally { s.close(); }
 });
+
+test("mod: local profile create and update persist per-launch fingerprint rotation", async () => {
+  const s = store();
+  try {
+    const created = await handleUiRequest(new Request("http://x/ui/api/profiles", {
+      method: "POST", body: JSON.stringify({ engine: "firefox", randomizeFingerprintOnLaunch: true }),
+    }), {} as any, s);
+    expect(created!.status).toBe(200);
+    const { id } = await created!.json();
+    expect(s.getProfile(id)?.randomizeFingerprintOnLaunch).toBe(true);
+
+    const toggled = await handleUiRequest(new Request(`http://x/ui/api/profiles/${id}/update`, {
+      method: "POST", body: JSON.stringify({ set: { randomizeFingerprintOnLaunch: false } }),
+    }), {} as any, s);
+    expect(toggled!.status).toBe(200);
+    expect(s.getProfile(id)?.randomizeFingerprintOnLaunch ?? false).toBe(false);
+  } finally { s.close(); }
+});

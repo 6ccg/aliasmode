@@ -38,6 +38,8 @@ export interface UiProfile {
   engine: "chromium" | "firefox";
   /** "aliasmode" is the opt-in Chromium 155 beta; absent is CloakBrowser. */
   chromiumRuntime?: "aliasmode";
+  /** Effective configured desktop OS; omitted when not known. Seed rotation does not change it. */
+  fingerprintOs?: "windows" | "macos" | "linux";
   group: string;
   /** Canonical account platform domain, or "" (none). */
   platform: string;
@@ -817,6 +819,7 @@ export async function checkProxy(proxy: ProxyCheckInput): Promise<ProxyCheckResu
 }
 
 export interface NewProfileInput {
+  randomizeFingerprintOnLaunch?: boolean;
   name?: string;
   /** Browser family selected for a new Local profile. */
   engine?: "chromium" | "firefox";
@@ -893,6 +896,7 @@ export interface EditProfile {
   /** Processor count the profile reports, or "" when the engine chooses. */
   cores?: string;
   fingerprintSeed?: string;
+  randomizeFingerprintOnLaunch?: boolean;
 
   cookieCount: number;
   seeded: boolean;

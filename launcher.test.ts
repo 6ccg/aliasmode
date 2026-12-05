@@ -49,6 +49,7 @@ import { aliasmodeChromiumExecutable } from "./aliasmode-chromium.ts";
 import { SessionRestoreError } from "./session.ts";
 import type { FingerprintSample } from "./diagnose.ts";
 import { handleUiRequest } from "./ui.ts";
+import type { DockBadgeCommand } from "./dock-badges.ts";
 
 const linuxTest = process.platform === "win32" ? test.skip : test;
 
@@ -6164,4 +6165,80 @@ test("Chromium 155 beta is refused on unsupported hosts before any download", as
   launcher.prefetchBrowserRuntimes([profile]);
   expect(downloads).toBe(0);
   store.close();
+});
+
+
+test("mod: macOS Dock badges follow independent running profiles and live custom numbers without relaunch", async () => {
+  const store = seeded();
+  makeDirect(store);
+  const id = "k1d0cd11";
+  const profile = store.getProfile(id)!;
+  store.upsertProfile({ ...profile, id: "another", customNo: "002" });
+  const f = fleet();
+  const args: string[][] = [];
+  const sent: DockBadgeCommand[] = [];
+  const launcher = newLauncher(store, f, args, undefined, undefined, {
+    hostPlatform: "darwin", setDockBadge: async (command) => { sent.push(command); return "applied"; },
+  });
+  try {
+    const first = await launcher.start(id);
+    const second = await launcher.start("another");
+    await Bun.sleep(0);
+    expect(sent.map(({ label }) => label)).toEqual([String(store.getSerial(id)), "002"]);
+    expect(sent.map(({ endpoint }) => endpoint)).toEqual([first.ws, second.ws]);
+    expect(first.port).not.toBe(second.port);
+    await launcher.start(id);
+    await launcher.certifiedActive(id);
+    await Bun.sleep(0);
+    expect(sent).toHaveLength(2);
+    store.upsertProfile({ ...store.getProfile(id)!, customNo: "007", name: "private name never sent" });
+    await launcher.reconcileOrphans(); // The same path as the dashboard's next roster poll.
+    await Bun.sleep(0);
+    expect(sent.map(({ label }) => label)).toEqual([String(store.getSerial(id)), "002", "007"]);
+    expect(args).toHaveLength(2);
+    expect(launchIdentityChanged(store.getProfile(id)!, store.getLaunch(id))).toBe(false);
+    expect(args.flat().some((arg) => /dock|badge/i.test(arg))).toBe(false);
+  } finally {
+    await launcher.stop(id); await launcher.stop("another");
+    store.close(); rmSync(testDataRoot(store), { recursive: true, force: true });
+  }
+});
+
+test("mod: opt-in fingerprint rotates on fresh launches but not concurrent starts or reattachment", async () => {
+  const store = seeded();
+  makeDirect(store);
+  const id = "k1d0cd11";
+  const original = store.getProfile(id)!;
+  store.upsertProfile({ ...original, randomizeFingerprintOnLaunch: true });
+  const args: string[][] = [];
+  const f = fleet();
+  const launcher = newLauncher(store, f, args);
+  try {
+    await Promise.all([launcher.start(id), launcher.start(id)]);
+    const first = store.getProfile(id)!;
+    expect(first.fingerprintSeed).not.toBe(original.fingerprintSeed);
+    expect(args).toHaveLength(1);
+    expect(args[0]).toContain(`--fingerprint=${first.fingerprintSeed}`);
+    const dataDir = launcher.userDataDir(id);
+    writeFileSync(join(dataDir, "keep-session.txt"), "persistent browser session");
+    await launcher.start(id);
+    expect(store.getProfile(id)!.fingerprintSeed).toBe(first.fingerprintSeed);
+    expect(args).toHaveLength(1);
+    await launcher.stop(id);
+    await launcher.start(id);
+    const second = store.getProfile(id)!;
+    expect(second.fingerprintSeed).not.toBe(first.fingerprintSeed);
+    expect(args).toHaveLength(2);
+    expect(args[1]).toContain(`--fingerprint=${second.fingerprintSeed}`);
+    expect(readFileSync(join(dataDir, "keep-session.txt"), "utf8")).toBe("persistent browser session");
+    expect(second.cookies).toEqual(original.cookies);
+    expect(second.ua).toBe(original.ua);
+    expect(args[1]).toContain(`--fingerprint-screen-width=${second.screenWidth}`);
+    expect(args[1]).toContain(`--fingerprint-screen-height=${second.screenHeight}`);
+    expect(second.hardware).toBeDefined();
+  } finally {
+    await launcher.stop(id);
+    store.close();
+    rmSync(testDataRoot(store), { recursive: true, force: true });
+  }
 });
