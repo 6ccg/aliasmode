@@ -115,7 +115,7 @@ test("Firefox launches one saved persona and retains ownership across manager re
   // The launch adds the per-profile seed, voices, devices and window label; the saved identity stays as it was.
   expect(f.config()).toEqual(firefoxLaunchConfig(f.profile, LABEL));
   expect(f.config()).toMatchObject({ "aliasmode:windowLabel": LABEL, "voices:blockIfNotDefined": true, "mediaDevices:enabled": true });
-  expect(f.prefs()).toEqual({ ...firefoxStartupPrefs(f.profile) });
+  expect(f.prefs()).toEqual(firefoxStartupPrefs(f.profile, "win32", "x64"));
   expect(f.store.getProfile(f.profile.id)!.firefox!.config).not.toHaveProperty("audio:seed");
   expect(f.store.getLaunch(f.profile.id)?.engine).toBe("firefox");
   const restarted = new Launcher(f.options);
@@ -942,4 +942,39 @@ test("Firefox copies assigned add-ons into its profile and removes only the ones
   expect(existsSync(join(placed, "addon@darkreader.org.xpi"))).toBe(true);
   expect(existsSync(join(placed, "own@user.example.xpi"))).toBe(true);
   expect(await f.launcher.stop(f.profile.id)).toBe(true);
+});
+
+
+test("mod: macOS Firefox does not receive Chromium Dock badge commands", async () => {
+  const f = fixture("darwin", "arm64");
+  let calls = 0;
+  const launcher = new Launcher({ ...f.options, setDockBadge: async () => { calls++; return "applied"; } });
+  await launcher.start(f.profile.id);
+  expect(await launcher.certifiedActive(f.profile.id)).toBe(true);
+  await launcher.reconcileOrphans();
+  await Bun.sleep(0);
+  expect(calls).toBe(0);
+  expect(await launcher.stop(f.profile.id)).toBe(true);
+});
+
+test("mod: Firefox opt-in rotates actual runtime seeds only for a fresh browser", async () => {
+  const f = fixture("darwin", "arm64");
+  f.store.upsertProfile({ ...f.profile, randomizeFingerprintOnLaunch: true, hardware: { cores: 255 }, fpExpected: { canvas: "old" } });
+  await f.launcher.start(f.profile.id);
+  const first = f.config() as Record<string, unknown>;
+  const seed = f.store.getProfile(f.profile.id)!.fingerprintSeed;
+  expect(seed).not.toBe(f.profile.fingerprintSeed);
+  expect(f.store.getProfile(f.profile.id)!.hardware).toBeUndefined();
+  expect(f.store.getProfile(f.profile.id)!.fpExpected).toBeUndefined();
+  expect(first["navigator.hardwareConcurrency"]).not.toBe(255);
+  await f.launcher.start(f.profile.id);
+  expect(f.launches()).toBe(1);
+  expect(f.store.getProfile(f.profile.id)!.fingerprintSeed).toBe(seed);
+  await f.launcher.stop(f.profile.id);
+  await f.launcher.start(f.profile.id);
+  const second = f.config() as Record<string, unknown>;
+  expect(f.launches()).toBe(2);
+  expect(second["aliasmode:canvasSeed"]).not.toBe(first["aliasmode:canvasSeed"]);
+  expect(second["aliasmode:textSeed"]).not.toBe(first["aliasmode:textSeed"]);
+  await f.launcher.stop(f.profile.id);
 });
